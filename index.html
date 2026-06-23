@@ -1,0 +1,1196 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>StockOS — Daily Sale Ledger</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Big+Shoulders+Stencil:wght@700;800&family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
+<style>
+:root{
+  --paper:#EDE6D6; --paper-deep:#E0D6BB; --panel:#F7F2E6; --panel-2:#FBF8EF;
+  --ink:#2B2A28; --ink-soft:#6B6354; --ink-faint:#9A9282;
+  --teal:#1F6F6B; --teal-dark:#154F4C; --teal-pale:#DCEAE8;
+  --stamp:#A8362B; --stamp-pale:#F3DAD6;
+  --brass:#B08D57;
+  --line:#C9BFA3; --line-soft:#DBD3BC;
+  --shadow: 0 1px 0 rgba(43,42,40,.06), 0 6px 16px rgba(43,42,40,.08);
+}
+*{box-sizing:border-box;}
+html,body{margin:0;padding:0;}
+body{
+  background:var(--paper);
+  background-image:
+    repeating-linear-gradient(0deg, rgba(43,42,40,.018) 0px, rgba(43,42,40,.018) 1px, transparent 1px, transparent 3px);
+  color:var(--ink);
+  font-family:'IBM Plex Sans', sans-serif;
+  min-height:100vh;
+}
+.hidden{display:none !important;}
+.mono{font-family:'IBM Plex Mono', monospace;}
+.stencil{font-family:'Big Shoulders Stencil', sans-serif; letter-spacing:.04em;}
+button{font-family:inherit; cursor:pointer;}
+input, select, textarea{font-family:inherit; font-size:14px;}
+a{color:var(--teal-dark);}
+
+/* ---------- generic controls ---------- */
+.btn{
+  border:1.5px solid var(--ink); background:var(--panel-2); color:var(--ink);
+  padding:9px 16px; border-radius:3px; font-weight:600; font-size:13.5px;
+  letter-spacing:.02em; transition:transform .08s ease, box-shadow .08s ease;
+}
+.btn:hover{box-shadow:var(--shadow); transform:translateY(-1px);}
+.btn:active{transform:translateY(0);}
+.btn-primary{background:var(--teal); border-color:var(--teal-dark); color:#fff;}
+.btn-primary:hover{background:var(--teal-dark);}
+.btn-danger{background:var(--stamp); border-color:#7a261d; color:#fff;}
+.btn-ghost{background:transparent; border-color:var(--line);}
+.btn-sm{padding:5px 10px; font-size:12px;}
+.btn:disabled{opacity:.45; cursor:not-allowed; transform:none;}
+.input, select.input{
+  width:100%; padding:9px 10px; border:1.5px solid var(--line); border-radius:3px;
+  background:var(--panel-2); color:var(--ink);
+}
+.input:focus, select.input:focus, .btn:focus-visible{
+  outline:2px solid var(--teal); outline-offset:1px;
+}
+label.field-label{display:block; font-size:12px; font-weight:600; color:var(--ink-soft); text-transform:uppercase; letter-spacing:.06em; margin-bottom:5px;}
+.field{margin-bottom:14px;}
+.row-flex{display:flex; gap:10px; flex-wrap:wrap; align-items:flex-end;}
+.muted{color:var(--ink-soft);}
+.tag-code{
+  display:inline-block; font-family:'IBM Plex Mono', monospace; font-size:12px; font-weight:600;
+  background:var(--panel); border:1px dashed var(--line); border-radius:2px; padding:2px 6px; color:var(--teal-dark);
+}
+.errbox{background:var(--stamp-pale); border:1.5px solid var(--stamp); color:#6e231a; padding:10px 12px; border-radius:3px; font-size:13.5px; margin-top:10px;}
+.okbox{background:var(--teal-pale); border:1.5px solid var(--teal); color:var(--teal-dark); padding:10px 12px; border-radius:3px; font-size:13.5px; margin-top:10px;}
+
+/* ---------- stamp signature element ---------- */
+.stamp{
+  display:inline-flex; align-items:center; gap:6px; transform:rotate(-6deg);
+  border:3px double var(--stamp); color:var(--stamp); font-weight:800; text-transform:uppercase;
+  letter-spacing:.12em; font-size:11px; padding:4px 9px; border-radius:5px; background:rgba(168,54,43,.05);
+  font-family:'IBM Plex Sans',sans-serif;
+}
+.stamp.big{font-size:13px; padding:6px 14px;}
+.stamp-pop{
+  position:fixed; top:50%; left:50%; transform:translate(-50%,-50%) rotate(-10deg) scale(1.4);
+  border:5px double var(--teal-dark); color:var(--teal-dark); font-weight:800; text-transform:uppercase;
+  letter-spacing:.15em; font-size:28px; padding:14px 30px; border-radius:8px; background:rgba(31,111,107,.06);
+  pointer-events:none; opacity:0; z-index:999; font-family:'IBM Plex Sans',sans-serif;
+}
+@keyframes stampIn{
+  0%{opacity:0; transform:translate(-50%,-50%) rotate(-10deg) scale(2.2);}
+  15%{opacity:1; transform:translate(-50%,-50%) rotate(-8deg) scale(1.3);}
+  70%{opacity:1; transform:translate(-50%,-50%) rotate(-8deg) scale(1.3);}
+  100%{opacity:0; transform:translate(-50%,-50%) rotate(-8deg) scale(1.3);}
+}
+.stamp-pop.show{animation:stampIn 1.1s ease forwards;}
+@media (prefers-reduced-motion: reduce){ .stamp-pop.show{animation:none; opacity:0;} }
+
+/* ---------- screens ---------- */
+.screen{min-height:100vh; display:flex; align-items:center; justify-content:center; padding:24px;}
+.auth-card{
+  width:100%; max-width:440px; background:var(--panel); border:1.5px solid var(--line);
+  border-radius:6px; box-shadow:var(--shadow); padding:30px 28px;
+}
+.auth-head{margin-bottom:18px;}
+.auth-head .wordmark{font-size:34px; line-height:1; color:var(--ink);}
+.auth-head .tagline{font-size:12.5px; color:var(--ink-soft); text-transform:uppercase; letter-spacing:.1em; margin-top:4px;}
+.hint-box{margin-top:16px; font-size:12.5px; color:var(--ink-soft); background:var(--panel-2); border:1px dashed var(--line); padding:10px 12px; border-radius:3px;}
+.cfg-preview{margin-top:10px; border:1.5px solid var(--line); border-radius:3px; background:var(--panel-2); padding:10px 12px; font-size:12.5px;}
+.cfg-preview .cfg-row{display:flex; align-items:center; gap:8px; padding:2px 0;}
+.cfg-preview .cfg-row .mark{width:14px; text-align:center; font-weight:700;}
+.cfg-preview .cfg-row.found .mark{color:var(--teal-dark);}
+.cfg-preview .cfg-row.missing .mark{color:var(--stamp);}
+.cfg-preview .cfg-row .k{color:var(--ink-soft); width:88px; flex-shrink:0;}
+.cfg-preview .cfg-row .v{font-family:'IBM Plex Mono',monospace; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;}
+.cfg-preview.bad{border-color:var(--stamp);}
+.cfg-preview.good{border-color:var(--teal);}
+.rule-box{background:var(--ink); color:#E9E2CC; padding:9px 11px; border-radius:3px; font-size:12px; overflow-x:auto; white-space:pre;}
+.mode-btn{cursor:pointer;}
+summary::-webkit-details-marker{color:var(--ink-soft);}
+
+/* ---------- main shell ---------- */
+#screen-main{display:block; min-height:100vh; align-items:initial; justify-content:initial; padding:0;}
+.topbar{
+  background:var(--ink); color:var(--panel); padding:14px 22px;
+  display:flex; align-items:center; justify-content:space-between; gap:14px; flex-wrap:wrap;
+}
+.topbar .wordmark{font-size:26px; color:#F4EEDD; line-height:1;}
+.topbar .wordmark small{display:block; font-family:'IBM Plex Sans',sans-serif; font-size:10px; letter-spacing:.18em; color:var(--brass); text-transform:uppercase; margin-top:1px;}
+.topbar-right{display:flex; align-items:center; gap:12px;}
+.role-chip{
+  font-size:11px; font-weight:700; text-transform:uppercase; letter-spacing:.08em;
+  padding:5px 10px; border-radius:2px; border:1px solid var(--brass); color:var(--brass);
+}
+.who{font-size:13px; color:#D8CFB8;}
+.tabs{
+  display:flex; gap:4px; padding:0 18px; background:var(--paper-deep);
+  border-bottom:2px solid var(--ink); overflow-x:auto;
+}
+.tab{
+  padding:11px 18px; font-weight:700; font-size:13px; letter-spacing:.03em; text-transform:uppercase;
+  background:var(--line-soft); color:var(--ink-soft); border:1px solid var(--line); border-bottom:none;
+  border-radius:7px 7px 0 0; margin-top:6px; white-space:nowrap; transition:background .1s;
+}
+.tab:hover{background:var(--panel);}
+.tab.active{background:var(--panel); color:var(--ink); margin-top:0; padding-top:17px; border-color:var(--ink); position:relative; z-index:1;}
+.content{padding:22px; max-width:1280px; margin:0 auto;}
+.tabpane{background:var(--panel); border:1px solid var(--line); border-top:none; border-radius:0 0 6px 6px; padding:22px; box-shadow:var(--shadow);}
+
+/* ---------- overview cards ---------- */
+.cards{display:grid; grid-template-columns:repeat(auto-fit, minmax(190px,1fr)); gap:14px; margin-bottom:22px;}
+.card{background:var(--panel-2); border:1.5px solid var(--line); border-radius:5px; padding:16px;}
+.card .label{font-size:11px; text-transform:uppercase; letter-spacing:.08em; color:var(--ink-soft); font-weight:600;}
+.card .value{font-family:'IBM Plex Mono',monospace; font-size:28px; font-weight:600; margin-top:6px; color:var(--teal-dark);}
+.card.alert .value{color:var(--stamp);}
+.section-title{font-size:19px; font-weight:700; margin:0 0 12px 0; display:flex; align-items:center; gap:10px;}
+.section-title .stencil{font-size:22px;}
+.bar-row{display:flex; align-items:center; gap:10px; margin-bottom:7px; font-size:13px;}
+.bar-row .bname{width:170px; flex-shrink:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;}
+.bar-track{flex:1; background:var(--line-soft); border-radius:3px; height:10px; overflow:hidden;}
+.bar-fill{background:var(--teal); height:100%;}
+.bar-row .bval{width:60px; text-align:right; font-family:'IBM Plex Mono',monospace; font-size:12px; flex-shrink:0;}
+
+/* ---------- tables ---------- */
+.table-wrap{overflow-x:auto; border:1px solid var(--line); border-radius:5px;}
+table.ledger{border-collapse:collapse; width:100%; font-size:13px; min-width:600px;}
+table.ledger th, table.ledger td{padding:8px 10px; border-bottom:1px solid var(--line-soft); text-align:left; white-space:nowrap;}
+table.ledger thead th{background:var(--ink); color:var(--panel); font-size:11px; text-transform:uppercase; letter-spacing:.05em; position:sticky; top:0;}
+table.ledger tbody tr:nth-child(even){background:var(--panel-2);}
+table.ledger tbody tr:hover{background:var(--teal-pale);}
+table.ledger td.num{font-family:'IBM Plex Mono',monospace; text-align:right;}
+table.ledger td.qty-input input{width:58px; padding:5px; text-align:right; border:1px solid var(--line); border-radius:2px;}
+table.ledger tr.low td{background:var(--stamp-pale);}
+table.ledger td.namecell{white-space:normal; min-width:200px;}
+.grid-table td.day{font-family:'IBM Plex Mono',monospace; text-align:right; color:var(--ink-soft); font-size:12px;}
+.grid-table td.day.has-sale{color:var(--ink); font-weight:600;}
+
+/* ---------- toolbar / filters ---------- */
+.toolbar{display:flex; gap:12px; align-items:flex-end; flex-wrap:wrap; margin-bottom:16px;}
+.toolbar .field{margin-bottom:0;}
+.spacer{flex:1;}
+
+/* ---------- modal-ish inline form ---------- */
+.inline-form{background:var(--panel-2); border:1.5px dashed var(--line); border-radius:5px; padding:16px; margin-bottom:18px;}
+.form-grid{display:grid; grid-template-columns:repeat(auto-fit,minmax(140px,1fr)); gap:12px;}
+
+footer.app-footer{text-align:center; padding:18px; font-size:11.5px; color:var(--ink-faint);}
+
+@media (max-width:640px){
+  .topbar{padding:12px 14px;}
+  .content{padding:12px;}
+  .tabpane{padding:14px;}
+  .bar-row .bname{width:100px;}
+}
+</style>
+</head>
+<body>
+
+<div id="app">
+
+  <!-- ===================== SETUP SCREEN ===================== -->
+  <div id="screen-setup" class="screen">
+    <div class="auth-card" style="max-width:520px;">
+      <div class="auth-head">
+        <div class="wordmark stencil">STOCKOS</div>
+        <div class="tagline">Daily Sale Ledger — Setup</div>
+      </div>
+      <div class="mode-toggle" style="display:flex; gap:0; margin-bottom:16px; border:1.5px solid var(--ink); border-radius:3px; overflow:hidden;">
+        <button type="button" class="mode-btn active" data-mode="paste" style="flex:1; padding:8px; border:none; background:var(--ink); color:var(--panel); font-weight:600; font-size:12.5px; text-transform:uppercase; letter-spacing:.04em;">Paste config</button>
+        <button type="button" class="mode-btn" data-mode="manual" style="flex:1; padding:8px; border:none; background:var(--panel-2); color:var(--ink); font-weight:600; font-size:12.5px; text-transform:uppercase; letter-spacing:.04em;">Enter fields</button>
+      </div>
+
+      <div id="mode-paste">
+        <p class="muted" style="font-size:13.5px; line-height:1.5;">Go to your Firebase project → <strong>Project settings</strong> (gear icon) → scroll to <strong>Your apps</strong> → copy the whole code block shown there. Drop the entire thing below — imports, semicolons, comments and all. Nothing needs cleaning up first.</p>
+        <div class="field">
+          <div style="display:flex; align-items:baseline; justify-content:space-between;">
+            <label class="field-label" style="margin-bottom:0;">Firebase config</label>
+            <button type="button" id="btnPasteClipboard" class="btn btn-ghost btn-sm" style="padding:3px 9px; font-size:11px;">Paste from clipboard</button>
+          </div>
+          <textarea id="fbConfigInput" class="input mono" rows="8" style="margin-top:6px;" placeholder="import { initializeApp } from &quot;firebase/app&quot;;
+
+const firebaseConfig = {
+  apiKey: &quot;...&quot;,
+  authDomain: &quot;...&quot;,
+  databaseURL: &quot;...&quot;,
+  projectId: &quot;...&quot;,
+  ...
+};
+
+const app = initializeApp(firebaseConfig);"></textarea>
+        </div>
+        <div id="configPreview"></div>
+      </div>
+
+      <div id="mode-manual" class="hidden">
+        <p class="muted" style="font-size:13.5px; line-height:1.5;">Copy each value from <strong>Project settings → Your apps → SDK setup and configuration</strong> into the matching box.</p>
+        <div class="field"><label class="field-label">API key *</label><input class="input mono" id="mfApiKey" placeholder="AIzaSy..."></div>
+        <div class="field"><label class="field-label">Auth domain *</label><input class="input mono" id="mfAuthDomain" placeholder="yourproject.firebaseapp.com"></div>
+        <div class="field"><label class="field-label">Database URL *</label><input class="input mono" id="mfDatabaseURL" placeholder="https://yourproject-default-rtdb.asia-southeast1.firebasedatabase.app"></div>
+        <div class="field"><label class="field-label">Project ID *</label><input class="input mono" id="mfProjectId" placeholder="yourproject"></div>
+        <div class="field"><label class="field-label">Storage bucket (optional)</label><input class="input mono" id="mfStorageBucket" placeholder="yourproject.appspot.com"></div>
+        <div class="field"><label class="field-label">Messaging sender ID (optional)</label><input class="input mono" id="mfSenderId"></div>
+        <div class="field"><label class="field-label">App ID (optional)</label><input class="input mono" id="mfAppId"></div>
+      </div>
+
+      <button id="btnConnect" class="btn btn-primary" style="width:100%; margin-top:6px;">Connect</button>
+      <div id="setupMsg"></div>
+
+      <details class="hint-box" style="margin-top:16px;" open>
+        <summary style="cursor:pointer; font-weight:600;">Database rules — paste one of these in Firebase</summary>
+        <p style="margin:10px 0 4px;">Realtime Database → Rules tab. Quick start (no Authentication setup needed):</p>
+        <div class="rule-box mono">{ "rules": { ".read": true, ".write": true } }</div>
+        <button type="button" class="btn btn-ghost btn-sm copy-rule-btn" style="margin-top:4px;">Copy</button>
+        <p style="margin:12px 0 4px;">Recommended once Anonymous sign-in is enabled (Authentication → Sign-in method):</p>
+        <div class="rule-box mono">{ "rules": { ".read": "auth != null", ".write": "auth != null" } }</div>
+        <button type="button" class="btn btn-ghost btn-sm copy-rule-btn" style="margin-top:4px;">Copy</button>
+      </details>
+    </div>
+  </div>
+
+  <!-- ===================== LOGIN SCREEN ===================== -->
+  <div id="screen-login" class="screen hidden">
+    <div class="auth-card">
+      <div class="auth-head">
+        <div class="wordmark stencil">STOCKOS</div>
+        <div class="tagline">Daily Sale Ledger — Sign In</div>
+      </div>
+      <div class="field">
+        <label class="field-label">Username</label>
+        <input id="loginUser" class="input" autocomplete="username">
+      </div>
+      <div class="field">
+        <label class="field-label">Password</label>
+        <input id="loginPass" type="password" class="input" autocomplete="current-password">
+      </div>
+      <button id="btnLogin" class="btn btn-primary" style="width:100%;">Sign In</button>
+      <div id="loginMsg"></div>
+      <div class="hint-box">First run seeds two accounts — <strong>admin / admin123</strong> and <strong>staff / staff123</strong>. Sign in as admin and change both right away from the Users tab.</div>
+      <div style="margin-top:10px; text-align:center;">
+        <a href="#" id="linkReconfig" style="font-size:12px;">Use a different Firebase project</a>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================== MAIN APP ===================== -->
+  <div id="screen-main" class="hidden">
+    <header class="topbar">
+      <div class="wordmark stencil">STOCKOS<small>Daily Sale Ledger</small></div>
+      <div class="topbar-right">
+        <span class="who" id="whoLabel"></span>
+        <span class="role-chip" id="roleChip"></span>
+        <button class="btn btn-ghost btn-sm" id="btnLogout" style="border-color:#7a7263; color:#F4EEDD;">Sign out</button>
+      </div>
+    </header>
+    <nav class="tabs" id="tabsNav">
+      <button class="tab active" data-tab="overview">Overview</button>
+      <button class="tab" data-tab="entry">Daily Entry</button>
+      <button class="tab" data-tab="grid">Monthly Grid</button>
+      <button class="tab admin-only" data-tab="products">Products</button>
+      <button class="tab admin-only" data-tab="users">Users</button>
+      <button class="tab admin-only" data-tab="settings">Settings</button>
+    </nav>
+    <main class="content">
+
+      <!-- OVERVIEW -->
+      <section id="tab-overview" class="tabpane">
+        <div class="cards" id="overviewCards"></div>
+        <div class="section-title"><span class="stencil">Low Stock</span></div>
+        <div id="lowStockList" style="margin-bottom:22px;"></div>
+        <div class="section-title"><span class="stencil">Top Sellers — This Month</span></div>
+        <div id="topSellers"></div>
+      </section>
+
+      <!-- DAILY ENTRY -->
+      <section id="tab-entry" class="tabpane hidden">
+        <div class="toolbar">
+          <div class="field">
+            <label class="field-label">Date</label>
+            <input type="date" id="entryDate" class="input">
+          </div>
+          <div class="spacer"></div>
+          <div class="card" style="padding:10px 16px;">
+            <div class="label">Day total</div>
+            <div class="value mono" id="entryDayTotal" style="font-size:20px;">$0.00</div>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table class="ledger" id="entryTable">
+            <thead><tr><th>Code</th><th>Product</th><th>Price/ctn</th><th>Qty sold</th><th>Subtotal</th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+        <div style="margin-top:16px;">
+          <button class="btn btn-primary" id="btnSaveEntry">Save entries for this date</button>
+        </div>
+        <div id="entryMsg"></div>
+      </section>
+
+      <!-- MONTHLY GRID -->
+      <section id="tab-grid" class="tabpane hidden">
+        <div class="toolbar">
+          <div class="field">
+            <label class="field-label">Month</label>
+            <input type="month" id="gridMonth" class="input">
+          </div>
+          <div class="spacer"></div>
+          <button class="btn" id="btnExportCSV">Export CSV</button>
+        </div>
+        <div class="table-wrap">
+          <table class="ledger grid-table" id="gridTable">
+            <thead><tr></tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- PRODUCTS -->
+      <section id="tab-products" class="tabpane hidden">
+        <div class="toolbar">
+          <div class="section-title" style="margin:0;"><span class="stencil">Products</span></div>
+          <div class="spacer"></div>
+          <button class="btn btn-primary btn-sm" id="btnShowAddProduct">+ Add product</button>
+        </div>
+        <div class="inline-form hidden" id="addProductForm">
+          <div class="form-grid">
+            <div class="field"><label class="field-label">Code</label><input class="input" id="npCode"></div>
+            <div class="field" style="grid-column:span 2;"><label class="field-label">Name</label><input class="input" id="npName"></div>
+            <div class="field"><label class="field-label">Price / ctn</label><input class="input" type="number" step="0.01" id="npPrice"></div>
+            <div class="field"><label class="field-label">Stock in</label><input class="input" type="number" id="npStockIn"></div>
+            <div class="field"><label class="field-label">Low-stock alert at</label><input class="input" type="number" id="npLowStock" value="10"></div>
+          </div>
+          <div class="row-flex" style="margin-top:6px;">
+            <button class="btn btn-primary btn-sm" id="btnSaveNewProduct">Save product</button>
+            <button class="btn btn-ghost btn-sm" id="btnCancelNewProduct">Cancel</button>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table class="ledger" id="productsTable">
+            <thead><tr><th>No</th><th>Code</th><th>Name</th><th>Price/ctn</th><th>Stock in</th><th>Low-stock at</th><th>Balance</th><th></th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- USERS -->
+      <section id="tab-users" class="tabpane hidden">
+        <div class="toolbar">
+          <div class="section-title" style="margin:0;"><span class="stencil">Users</span></div>
+          <div class="spacer"></div>
+          <button class="btn btn-primary btn-sm" id="btnShowAddUser">+ Add user</button>
+        </div>
+        <div class="inline-form hidden" id="addUserForm">
+          <div class="form-grid">
+            <div class="field"><label class="field-label">Username</label><input class="input" id="nuUser" placeholder="letters, numbers, _ only"></div>
+            <div class="field"><label class="field-label">Password</label><input class="input" type="password" id="nuPass"></div>
+            <div class="field"><label class="field-label">Role</label>
+              <select class="input" id="nuRole"><option value="staff">Staff</option><option value="admin">Admin</option></select>
+            </div>
+          </div>
+          <div class="row-flex" style="margin-top:6px;">
+            <button class="btn btn-primary btn-sm" id="btnSaveNewUser">Save user</button>
+            <button class="btn btn-ghost btn-sm" id="btnCancelNewUser">Cancel</button>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table class="ledger" id="usersTable">
+            <thead><tr><th>Username</th><th>Role</th><th></th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+        <div id="usersMsg"></div>
+      </section>
+
+      <!-- SETTINGS -->
+      <section id="tab-settings" class="tabpane hidden">
+        <div class="section-title"><span class="stencil">Firebase Connection</span></div>
+        <p class="muted" style="font-size:13px;">Connected project: <span class="tag-code" id="settingsProjectId"></span></p>
+        <button class="btn btn-ghost btn-sm" id="btnReconfigure">Connect a different project</button>
+
+        <div class="section-title" style="margin-top:26px;"><span class="stencil">Backup</span></div>
+        <p class="muted" style="font-size:13px;">Download everything (products, sales history, user list) as one JSON file, or restore from a previous backup.</p>
+        <div class="row-flex">
+          <button class="btn btn-sm" id="btnBackupExport">Download backup (.json)</button>
+          <button class="btn btn-ghost btn-sm" id="btnShowRestore">Restore from backup</button>
+        </div>
+        <div class="inline-form hidden" id="restoreForm" style="margin-top:14px;">
+          <label class="field-label">Paste backup JSON</label>
+          <textarea id="restoreInput" class="input mono" rows="6"></textarea>
+          <div class="row-flex" style="margin-top:10px;">
+            <button class="btn btn-danger btn-sm" id="btnRestoreConfirm">Overwrite current data</button>
+            <button class="btn btn-ghost btn-sm" id="btnCancelRestore">Cancel</button>
+          </div>
+        </div>
+        <div id="settingsMsg"></div>
+      </section>
+
+    </main>
+    <footer class="app-footer">StockOS · single-file dashboard · data lives in your Firebase project</footer>
+  </div>
+
+</div>
+
+<div id="stampPop" class="stamp-pop">Saved</div>
+
+<script>
+/* ====================================================================
+   STATE
+==================================================================== */
+let db = null, auth = null;
+let currentUser = null; // {username, role}
+let products = {};      // pid -> {no,code,name,price,stockIn,lowStock}
+let salesAll = {};      // date -> { pid: qty }
+let usersCache = {};    // username -> {role,hash}
+let activeTab = 'overview';
+
+const SEED_PRODUCTS = [
+ {no:1,code:"B0001",name:"ខោទឹកនោមស្លៀក UniDry S24",price:25.9,stockIn:100},
+ {no:2,code:"B0002",name:"ខោទឹកនោមស្លៀក UniDry M22",price:25.9,stockIn:0},
+ {no:3,code:"B0003",name:"ខោទឹកនោមស្លៀក UniDry L20",price:25.9,stockIn:0},
+ {no:4,code:"B0004",name:"ខោទឹកនោមស្លៀក UniDry XL18",price:25.9,stockIn:0},
+ {no:5,code:"B0005",name:"ខោទឹកនោមស្លៀក UniDry XXL16",price:25.9,stockIn:0},
+ {no:6,code:"B0006",name:"ខោទឹកនោមស្លៀក UniDry S66",price:33.3,stockIn:0},
+ {no:7,code:"B0007",name:"ខោទឹកនោមស្លៀក UniDry M60",price:33.3,stockIn:0},
+ {no:8,code:"B0008",name:"ខោទឹកនោមស្លៀក UniDry L54",price:33.3,stockIn:0},
+ {no:9,code:"B0009",name:"ខោទឹកនោមស្លៀក UniDry XL48",price:33.3,stockIn:0},
+ {no:10,code:"B0010",name:"ខោទឹកនោមស្លៀក UniDry XXL42",price:33.3,stockIn:0},
+ {no:11,code:"B0011",name:"ខោទឹកនោមស្លៀក UniDry Pre.M M60",price:12.8,stockIn:0},
+ {no:12,code:"B0012",name:"ខោទឹកនោមស្លៀក UniDry Pre.M L52",price:12.8,stockIn:0},
+ {no:13,code:"B0013",name:"ខោទឹកនោមស្លៀក UniDry Pre.M XL46",price:12.8,stockIn:0},
+ {no:14,code:"B0014",name:"ខោទឹកនោមស្លៀក UniDry Pre.M XXL40",price:12.8,stockIn:0},
+ {no:15,code:"B0015",name:"ខោទឹកនោមបកបិត UniDry S30",price:21.06,stockIn:0},
+ {no:16,code:"B0016",name:"ខោទឹកនោមបកបិត UniDry M26",price:21.06,stockIn:0},
+ {no:17,code:"B0017",name:"ខោទឹកនោមទើបកើត UniDry",price:27.15,stockIn:0},
+ {no:18,code:"B0018",name:"ខោទឹកនោមមនុស្សចាស់​បកបិត SunMate M10",price:31.6,stockIn:0},
+ {no:19,code:"B0019",name:"ខោទឹកនោមមនុស្សចាស់​បកបិត SunMate L10",price:38.4,stockIn:0},
+ {no:20,code:"B0020",name:"ខោទឹកនោមមនុស្សចាស់​ស្លៀក SunMate M9",price:22.7,stockIn:0},
+ {no:21,code:"B0021",name:"ខោទឹកនោមមនុស្សចាស់​ស្លៀក SunMate L8",price:22.7,stockIn:0},
+ {no:22,code:"B0022",name:"កន្សែងសើម​ UniDry 80",price:19.4,stockIn:0},
+ {no:23,code:"B0023",name:"Nabaty Cake",price:11.5,stockIn:0},
+ {no:27,code:"B0027",name:"Best Cows 1,284g",price:22,stockIn:0},
+ {no:28,code:"B0028",name:"Best Cows 380g",price:28,stockIn:0},
+ {no:29,code:"B0029",name:"UHT 1L សាប",price:17.6,stockIn:0},
+ {no:30,code:"B0030",name:"ADm110",price:8.3,stockIn:0},
+ {no:31,code:"B0031",name:"ADM180ml",price:11.8,stockIn:0},
+ {no:32,code:"B0032",name:"Joma ធំM",price:32.5,stockIn:0},
+ {no:33,code:"B0033",name:"Joma ធំL",price:32.5,stockIn:0},
+ {no:34,code:"B0034",name:"Joma ធំXL",price:32.5,stockIn:0},
+ {no:35,code:"B0035",name:"Joma ធំXXL",price:32.5,stockIn:0},
+];
+
+/* ====================================================================
+   HELPERS
+==================================================================== */
+const $ = (id) => document.getElementById(id);
+const fmtMoney = (n) => '$' + (Number(n)||0).toFixed(2);
+const todayStr = () => new Date().toISOString().slice(0,10);
+const thisMonthStr = () => new Date().toISOString().slice(0,7);
+
+function daysInMonth(ym){ const [y,m] = ym.split('-').map(Number); return new Date(y, m, 0).getDate(); }
+
+async function sha256(text){
+  const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+  return Array.from(new Uint8Array(buf)).map(b=>b.toString(16).padStart(2,'0')).join('');
+}
+
+function extractConfigObject(raw){
+  let t = raw
+    .replace(/\/\*[\s\S]*?\*\//g, '')      // block comments
+    .replace(/^[ \t]*\/\/.*$/gm, '');       // line comments
+  const start = t.indexOf('{');
+  if(start === -1) throw new Error('No { found — paste the whole config block, curly braces included.');
+  let depth = 0, end = -1;
+  for(let i = start; i < t.length; i++){
+    if(t[i] === '{') depth++;
+    else if(t[i] === '}'){ depth--; if(depth === 0){ end = i; break; } }
+  }
+  if(end === -1) throw new Error("The braces don't match — something may have been cut off when copying.");
+  const objText = t.slice(start, end+1);
+  let obj;
+  try{ obj = (new Function('return (' + objText + ')'))(); }
+  catch(e){ throw new Error('Could not read that as a config object: ' + e.message); }
+  if(!obj || typeof obj !== 'object') throw new Error('Could not read that as an object.');
+  return obj;
+}
+function parseFirebaseConfig(raw){
+  const obj = extractConfigObject(raw);
+  if(!obj.databaseURL) throw new Error('Config is missing databaseURL — copy the full block again, including that field.');
+  return obj;
+}
+
+const REQUIRED_CFG_FIELDS = [
+  ['apiKey','API key'], ['authDomain','Auth domain'], ['databaseURL','Database URL'], ['projectId','Project ID']
+];
+function renderConfigPreview(){
+  const raw = $('fbConfigInput').value.trim();
+  const el = $('configPreview');
+  if(!raw){ el.innerHTML = ''; return; }
+  let obj = null, err = null;
+  try{ obj = extractConfigObject(raw); }catch(e){ err = e; }
+  if(!obj){
+    el.className = 'cfg-preview bad';
+    el.innerHTML = `<div class="cfg-row missing"><span class="mark">✗</span><span>${err ? err.message : 'Could not read this yet.'}</span></div>`;
+    return;
+  }
+  const rows = REQUIRED_CFG_FIELDS.map(([key,label])=>{
+    const has = !!obj[key];
+    let val = has ? String(obj[key]) : '— missing —';
+    if(key==='apiKey' && has) val = val.slice(0,6) + '••••••••';
+    return `<div class="cfg-row ${has?'found':'missing'}"><span class="mark">${has?'✓':'✗'}</span><span class="k">${label}</span><span class="v">${val}</span></div>`;
+  }).join('');
+  const allGood = REQUIRED_CFG_FIELDS.every(([key])=>!!obj[key]);
+  el.className = 'cfg-preview ' + (allGood ? 'good' : 'bad');
+  el.innerHTML = rows;
+}
+let cfgPreviewTimer = null;
+$('fbConfigInput').addEventListener('input', ()=>{
+  clearTimeout(cfgPreviewTimer);
+  cfgPreviewTimer = setTimeout(renderConfigPreview, 250);
+});
+$('btnPasteClipboard').addEventListener('click', async ()=>{
+  try{
+    const text = await navigator.clipboard.readText();
+    if(!text){ showMsg('setupMsg','Clipboard looks empty.','err'); return; }
+    $('fbConfigInput').value = text;
+    renderConfigPreview();
+    showMsg('setupMsg','','ok');
+  }catch(e){
+    showMsg('setupMsg','Could not read the clipboard automatically — paste into the box with Ctrl+V (or long-press → Paste on mobile).','err');
+  }
+});
+
+function showMsg(elId, text, kind){
+  const el = $(elId);
+  el.innerHTML = text ? `<div class="${kind==='err'?'errbox':'okbox'}">${text}</div>` : '';
+}
+
+function popStamp(text){
+  const el = $('stampPop');
+  el.textContent = text;
+  el.classList.remove('show'); void el.offsetWidth; el.classList.add('show');
+}
+
+function downloadFile(filename, content, mime){
+  const blob = new Blob([content], {type:mime});
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = filename;
+  document.body.appendChild(a); a.click(); a.remove();
+}
+
+function csvEscape(v){ return `"${String(v).replace(/"/g,'""')}"`; }
+
+/* current balance = stockIn - all-time qty sold, across every date on record */
+function totalSoldAllTime(pid){
+  let sum = 0;
+  for(const date in salesAll){ const v = salesAll[date][pid]; if(v) sum += Number(v); }
+  return sum;
+}
+function currentBalance(pid){
+  const p = products[pid]; if(!p) return 0;
+  return (Number(p.stockIn)||0) - totalSoldAllTime(pid);
+}
+function isLow(pid){
+  const p = products[pid]; if(!p) return false;
+  return currentBalance(pid) <= (Number(p.lowStock)||0);
+}
+
+/* ====================================================================
+   FIREBASE CONNECTION
+==================================================================== */
+const SAVED_CONFIG_KEY = 'stockos_fb_config';
+
+document.querySelectorAll('.mode-btn').forEach(btn=>{
+  btn.addEventListener('click', ()=>{
+    document.querySelectorAll('.mode-btn').forEach(b=>{
+      b.classList.toggle('active', b===btn);
+      b.style.background = b===btn ? 'var(--ink)' : 'var(--panel-2)';
+      b.style.color = b===btn ? 'var(--panel)' : 'var(--ink)';
+    });
+    $('mode-paste').classList.toggle('hidden', btn.dataset.mode!=='paste');
+    $('mode-manual').classList.toggle('hidden', btn.dataset.mode!=='manual');
+    showMsg('setupMsg','','ok');
+  });
+});
+document.querySelectorAll('.copy-rule-btn').forEach(btn=>{
+  btn.addEventListener('click', async ()=>{
+    const text = btn.previousElementSibling.textContent.trim();
+    try{ await navigator.clipboard.writeText(text); btn.textContent = 'Copied!'; setTimeout(()=>btn.textContent='Copy', 1500); }
+    catch(e){ alert(text); }
+  });
+});
+
+function getConfigFromActiveMode(){
+  const manualActive = !$('mode-manual').classList.contains('hidden');
+  if(manualActive){
+    const cfg = {
+      apiKey: $('mfApiKey').value.trim(),
+      authDomain: $('mfAuthDomain').value.trim(),
+      databaseURL: $('mfDatabaseURL').value.trim(),
+      projectId: $('mfProjectId').value.trim(),
+      storageBucket: $('mfStorageBucket').value.trim(),
+      messagingSenderId: $('mfSenderId').value.trim(),
+      appId: $('mfAppId').value.trim(),
+    };
+    Object.keys(cfg).forEach(k=>{ if(!cfg[k]) delete cfg[k]; });
+    if(!cfg.apiKey || !cfg.databaseURL || !cfg.projectId) throw new Error('API key, Database URL and Project ID are required.');
+    return cfg;
+  }
+  return parseFirebaseConfig($('fbConfigInput').value);
+}
+
+/* Connects, tries anonymous auth (non-blocking if it fails), then proves real
+   database access with a probe read so failures are diagnosed accurately. */
+async function connectFirebase(config){
+  if(firebase.apps.length) await Promise.all(firebase.apps.map(a=>a.delete()));
+  firebase.initializeApp(config);
+  auth = firebase.auth();
+  db = firebase.database();
+
+  let authError = null;
+  try{ await auth.signInAnonymously(); }
+  catch(e){ authError = e; }
+
+  await new Promise((resolve, reject)=>{
+    const timer = setTimeout(()=> reject(new Error('No response from the database after 8 seconds. Double-check the Database URL — it should look like https://YOUR-PROJECT-default-rtdb.REGION.firebasedatabase.app')), 8000);
+    db.ref('__stockos_probe__').once('value')
+      .then(()=>{ clearTimeout(timer); resolve(); })
+      .catch(err=>{ clearTimeout(timer); reject(err); });
+  });
+
+  return {authError};
+}
+
+async function tryStoredConfig(){
+  const raw = localStorage.getItem(SAVED_CONFIG_KEY);
+  if(!raw) return false;
+  try{
+    const config = JSON.parse(raw);
+    await connectFirebase(config);
+    return true;
+  }catch(e){
+    console.error('Stored Firebase config failed', e);
+    return false;
+  }
+}
+
+function explainConnectError(e){
+  const msg = (e && e.message) || String(e);
+  const code = e && e.code;
+  if(code === 'auth/operation-not-allowed' || /operation-not-allowed/i.test(msg)){
+    return 'Anonymous sign-in is disabled for this project. Either enable it (Authentication → Sign-in method → Anonymous), or use the "quick start" rule below so sign-in is not required.';
+  }
+  if(/permission[-_ ]denied/i.test(msg)){
+    return 'The database refused the read — its Rules are blocking access. Paste one of the rule snippets below into Realtime Database → Rules → Publish, then try again.';
+  }
+  if(/database.*not exist|no such database|invalid.*url|databaseURL/i.test(msg)){
+    return 'That Database URL doesn\'t seem to point at a real Realtime Database. In Firebase Console, open Build → Realtime Database — if you see "Create Database", do that first, then copy the URL it gives you.';
+  }
+  if(code === 'auth/api-key-not-valid' || /api.?key.*not valid/i.test(msg)){
+    return 'That API key was rejected. Re-copy the config from Project settings → Your apps — a stray character may have been dropped while pasting.';
+  }
+  if(/network/i.test(msg) || code==='auth/network-request-failed'){
+    return 'A network request failed. Check your internet connection, or that nothing (like a browser extension) is blocking *.firebaseio.com / *.googleapis.com.';
+  }
+  return msg;
+}
+
+$('btnConnect').addEventListener('click', async ()=>{
+  showMsg('setupMsg','','ok');
+  let config;
+  try{ config = getConfigFromActiveMode(); }
+  catch(e){ showMsg('setupMsg', e.message, 'err'); return; }
+  $('btnConnect').disabled = true; $('btnConnect').textContent = 'Connecting…';
+  try{
+    const {authError} = await connectFirebase(config);
+    localStorage.setItem(SAVED_CONFIG_KEY, JSON.stringify(config));
+    if(authError){
+      showMsg('setupMsg', 'Connected — though anonymous sign-in failed (' + authError.message + '). This is fine if your database Rules don\'t require it; otherwise enable Anonymous sign-in in Firebase Authentication.', 'ok');
+    }
+    await afterConnected();
+  }catch(e){
+    showMsg('setupMsg', explainConnectError(e), 'err');
+  }finally{
+    $('btnConnect').disabled = false; $('btnConnect').textContent = 'Connect';
+  }
+});
+
+$('linkReconfig').addEventListener('click', (e)=>{
+  e.preventDefault();
+  localStorage.removeItem(SAVED_CONFIG_KEY);
+  location.reload();
+});
+$('btnReconfigure').addEventListener('click', ()=>{
+  if(confirm('Disconnect this Firebase project and set up a different one?')){
+    localStorage.removeItem(SAVED_CONFIG_KEY);
+    location.reload();
+  }
+});
+
+async function afterConnected(){
+  await seedIfEmpty();
+  await loadAllData();
+  showScreen('login');
+}
+
+async function seedIfEmpty(){
+  const psnap = await db.ref('products').once('value');
+  if(!psnap.exists()){
+    const obj = {};
+    SEED_PRODUCTS.forEach((p,i)=>{ obj['p'+(i+1)] = {...p, lowStock:10}; });
+    await db.ref('products').set(obj);
+  }
+  const usnap = await db.ref('users').once('value');
+  if(!usnap.exists()){
+    const adminHash = await sha256('admin123');
+    const staffHash = await sha256('staff123');
+    await db.ref('users').set({
+      admin:{role:'admin', hash: adminHash},
+      staff:{role:'staff', hash: staffHash}
+    });
+  }
+}
+
+async function loadAllData(){
+  db.ref('products').on('value', snap=>{ products = snap.val() || {}; renderActiveTab(); });
+  db.ref('sales').on('value', snap=>{ salesAll = snap.val() || {}; renderActiveTab(); });
+  db.ref('users').on('value', snap=>{ usersCache = snap.val() || {}; if(activeTab==='users') renderUsers(); });
+}
+
+/* ====================================================================
+   LOGIN / SESSION
+==================================================================== */
+const SESSION_KEY = 'stockos_session';
+
+$('btnLogin').addEventListener('click', doLogin);
+$('loginPass').addEventListener('keydown', e=>{ if(e.key==='Enter') doLogin(); });
+
+async function doLogin(){
+  showMsg('loginMsg','','ok');
+  const uname = $('loginUser').value.trim().toLowerCase();
+  const pass = $('loginPass').value;
+  if(!uname || !pass){ showMsg('loginMsg','Enter a username and password.','err'); return; }
+  $('btnLogin').disabled = true;
+  try{
+    const snap = await db.ref('users/'+uname).once('value');
+    const rec = snap.val();
+    const hash = await sha256(pass);
+    if(!rec || rec.hash !== hash){
+      showMsg('loginMsg','Incorrect username or password.','err');
+      return;
+    }
+    currentUser = {username:uname, role:rec.role};
+    localStorage.setItem(SESSION_KEY, JSON.stringify(currentUser));
+    enterApp();
+  }finally{
+    $('btnLogin').disabled = false;
+  }
+}
+
+$('btnLogout').addEventListener('click', ()=>{
+  localStorage.removeItem(SESSION_KEY);
+  currentUser = null;
+  showScreen('login');
+});
+
+function enterApp(){
+  $('whoLabel').textContent = currentUser.username;
+  $('roleChip').textContent = currentUser.role;
+  document.querySelectorAll('.admin-only').forEach(el=>{
+    el.style.display = currentUser.role === 'admin' ? '' : 'none';
+  });
+  showScreen('main');
+  $('entryDate').value = todayStr();
+  $('gridMonth').value = thisMonthStr();
+  setTab('overview');
+}
+
+function showScreen(name){
+  ['setup','login','main'].forEach(s=> $('screen-'+s).classList.toggle('hidden', s!==name));
+}
+
+/* ====================================================================
+   TABS
+==================================================================== */
+document.querySelectorAll('.tab').forEach(btn=>{
+  btn.addEventListener('click', ()=> setTab(btn.dataset.tab));
+});
+function setTab(name){
+  activeTab = name;
+  document.querySelectorAll('.tab').forEach(b=> b.classList.toggle('active', b.dataset.tab===name));
+  document.querySelectorAll('.tabpane').forEach(p=> p.classList.toggle('hidden', p.id!==('tab-'+name)));
+  renderActiveTab();
+}
+function renderActiveTab(){
+  if(!currentUser) return;
+  if(activeTab==='overview') renderOverview();
+  else if(activeTab==='entry') renderEntry();
+  else if(activeTab==='grid') renderGrid();
+  else if(activeTab==='products') renderProducts();
+  else if(activeTab==='users') renderUsers();
+  else if(activeTab==='settings') renderSettings();
+}
+
+/* ====================================================================
+   OVERVIEW
+==================================================================== */
+function renderOverview(){
+  const today = todayStr();
+  const todaySales = salesAll[today] || {};
+  let todayQty=0, todayMoney=0;
+  Object.keys(products).forEach(pid=>{
+    const q = Number(todaySales[pid])||0;
+    todayQty += q;
+    todayMoney += q * (Number(products[pid].price)||0);
+  });
+  const pids = Object.keys(products);
+  const lowPids = pids.filter(isLow);
+
+  $('overviewCards').innerHTML = `
+    <div class="card"><div class="label">Today's sale</div><div class="value">${fmtMoney(todayMoney)}</div></div>
+    <div class="card"><div class="label">Items sold today</div><div class="value">${todayQty}</div></div>
+    <div class="card"><div class="label">Products tracked</div><div class="value">${pids.length}</div></div>
+    <div class="card ${lowPids.length?'alert':''}"><div class="label">Low stock items</div><div class="value">${lowPids.length}</div></div>
+  `;
+
+  $('lowStockList').innerHTML = lowPids.length ? lowPids.map(pid=>{
+    const p = products[pid];
+    return `<div style="display:flex; align-items:center; gap:12px; padding:8px 0; border-bottom:1px solid var(--line-soft);">
+      <span class="stamp">Low</span>
+      <span class="tag-code">${p.code}</span>
+      <span style="flex:1;">${p.name}</span>
+      <span class="mono">${currentBalance(pid)} left</span>
+    </div>`;
+  }).join('') : '<p class="muted">Nothing below its alert threshold right now.</p>';
+
+  const ym = thisMonthStr();
+  const days = daysInMonth(ym);
+  const monthTotals = pids.map(pid=>{
+    let qty=0;
+    for(let d=1; d<=days; d++){
+      const date = ym+'-'+String(d).padStart(2,'0');
+      qty += Number((salesAll[date]||{})[pid]) || 0;
+    }
+    return {pid, qty};
+  }).sort((a,b)=>b.qty-a.qty).slice(0,5);
+  const max = Math.max(1, ...monthTotals.map(t=>t.qty));
+  $('topSellers').innerHTML = monthTotals.filter(t=>t.qty>0).length ? monthTotals.map(t=>{
+    const p = products[t.pid];
+    return `<div class="bar-row">
+      <span class="bname">${p ? p.name : t.pid}</span>
+      <div class="bar-track"><div class="bar-fill" style="width:${(t.qty/max*100)}%"></div></div>
+      <span class="bval">${t.qty}</span>
+    </div>`;
+  }).join('') : '<p class="muted">No sales recorded yet this month.</p>';
+}
+
+/* ====================================================================
+   DAILY ENTRY
+==================================================================== */
+$('entryDate').addEventListener('change', renderEntry);
+function renderEntry(){
+  if(activeTab!=='entry') return;
+  const date = $('entryDate').value || todayStr();
+  const dayData = salesAll[date] || {};
+  const tbody = document.querySelector('#entryTable tbody');
+  const pids = Object.keys(products).sort((a,b)=> (products[a].no||0)-(products[b].no||0));
+  tbody.innerHTML = pids.map(pid=>{
+    const p = products[pid];
+    const qty = dayData[pid] || '';
+    const subtotal = (Number(qty)||0) * (Number(p.price)||0);
+    return `<tr data-pid="${pid}">
+      <td><span class="tag-code">${p.code}</span></td>
+      <td class="namecell">${p.name}</td>
+      <td class="num">${fmtMoney(p.price)}</td>
+      <td class="qty-input"><input type="number" min="0" class="qty-field" value="${qty}"></td>
+      <td class="num subtotal-cell">${fmtMoney(subtotal)}</td>
+    </tr>`;
+  }).join('');
+  updateEntryTotal();
+  tbody.querySelectorAll('.qty-field').forEach(inp=>{
+    inp.addEventListener('input', ()=>{
+      const tr = inp.closest('tr');
+      const pid = tr.dataset.pid;
+      const price = Number(products[pid].price)||0;
+      const qty = Number(inp.value)||0;
+      tr.querySelector('.subtotal-cell').textContent = fmtMoney(qty*price);
+      updateEntryTotal();
+    });
+  });
+}
+function updateEntryTotal(){
+  let total = 0;
+  document.querySelectorAll('#entryTable tbody tr').forEach(tr=>{
+    const pid = tr.dataset.pid;
+    const price = Number(products[pid].price)||0;
+    const qty = Number(tr.querySelector('.qty-field').value)||0;
+    total += qty*price;
+  });
+  $('entryDayTotal').textContent = fmtMoney(total);
+}
+$('btnSaveEntry').addEventListener('click', async ()=>{
+  const date = $('entryDate').value || todayStr();
+  const updates = {};
+  document.querySelectorAll('#entryTable tbody tr').forEach(tr=>{
+    const pid = tr.dataset.pid;
+    updates[pid] = Number(tr.querySelector('.qty-field').value)||0;
+  });
+  $('btnSaveEntry').disabled = true;
+  try{
+    await db.ref('sales/'+date).update(updates);
+    showMsg('entryMsg', `Saved sales for ${date}.`, 'ok');
+    popStamp('Saved');
+  }catch(e){
+    showMsg('entryMsg', 'Could not save: '+e.message, 'err');
+  }finally{
+    $('btnSaveEntry').disabled = false;
+  }
+});
+
+/* ====================================================================
+   MONTHLY GRID
+==================================================================== */
+$('gridMonth').addEventListener('change', renderGrid);
+function renderGrid(){
+  if(activeTab!=='grid') return;
+  const ym = $('gridMonth').value || thisMonthStr();
+  const days = daysInMonth(ym);
+  const pids = Object.keys(products).sort((a,b)=> (products[a].no||0)-(products[b].no||0));
+
+  const thead = document.querySelector('#gridTable thead tr');
+  let head = '<th>Code</th><th>Name</th><th>Price</th><th>Stock in</th>';
+  for(let d=1; d<=days; d++) head += `<th class="day">${d}</th>`;
+  head += '<th>Sold</th><th>Sale ($)</th><th>Balance</th>';
+  thead.innerHTML = head;
+
+  const tbody = document.querySelector('#gridTable tbody');
+  tbody.innerHTML = pids.map(pid=>{
+    const p = products[pid];
+    let monthQty = 0;
+    let dayCells = '';
+    for(let d=1; d<=days; d++){
+      const date = ym+'-'+String(d).padStart(2,'0');
+      const q = Number((salesAll[date]||{})[pid]) || 0;
+      monthQty += q;
+      dayCells += `<td class="day ${q?'has-sale':''}">${q||'·'}</td>`;
+    }
+    const bal = currentBalance(pid);
+    const low = isLow(pid);
+    return `<tr class="${low?'low':''}">
+      <td><span class="tag-code">${p.code}</span></td>
+      <td class="namecell">${p.name}</td>
+      <td class="num">${fmtMoney(p.price)}</td>
+      <td class="num">${p.stockIn||0}</td>
+      ${dayCells}
+      <td class="num">${monthQty}</td>
+      <td class="num">${fmtMoney(monthQty*(Number(p.price)||0))}</td>
+      <td class="num">${bal}${low?' <span class="stamp" style="transform:rotate(-4deg); font-size:9px; padding:2px 5px;">low</span>':''}</td>
+    </tr>`;
+  }).join('');
+}
+$('btnExportCSV').addEventListener('click', ()=>{
+  const ym = $('gridMonth').value || thisMonthStr();
+  const days = daysInMonth(ym);
+  const pids = Object.keys(products).sort((a,b)=> (products[a].no||0)-(products[b].no||0));
+  const header = ['Code','Name','Price','Stock In', ...Array.from({length:days},(_,i)=>String(i+1)), 'Total Sold','Total Sale','Balance'];
+  const rows = [header];
+  pids.forEach(pid=>{
+    const p = products[pid];
+    let monthQty = 0;
+    const dayVals = [];
+    for(let d=1; d<=days; d++){
+      const date = ym+'-'+String(d).padStart(2,'0');
+      const q = Number((salesAll[date]||{})[pid]) || 0;
+      monthQty += q;
+      dayVals.push(q);
+    }
+    rows.push([p.code, p.name, p.price, p.stockIn||0, ...dayVals, monthQty, (monthQty*(Number(p.price)||0)).toFixed(2), currentBalance(pid)]);
+  });
+  const csv = rows.map(r=>r.map(csvEscape).join(',')).join('\n');
+  downloadFile(`stockos-${ym}.csv`, csv, 'text/csv');
+});
+
+/* ====================================================================
+   PRODUCTS (admin)
+==================================================================== */
+function renderProducts(){
+  const pids = Object.keys(products).sort((a,b)=> (products[a].no||0)-(products[b].no||0));
+  const tbody = document.querySelector('#productsTable tbody');
+  tbody.innerHTML = pids.map(pid=>{
+    const p = products[pid];
+    const bal = currentBalance(pid);
+    const low = isLow(pid);
+    return `<tr class="${low?'low':''}" data-pid="${pid}">
+      <td class="num">${p.no||''}</td>
+      <td><span class="tag-code">${p.code}</span></td>
+      <td class="namecell editable" data-field="name">${p.name}</td>
+      <td class="num editable" data-field="price">${p.price}</td>
+      <td class="num editable" data-field="stockIn">${p.stockIn||0}</td>
+      <td class="num editable" data-field="lowStock">${p.lowStock||0}</td>
+      <td class="num">${bal}</td>
+      <td><button class="btn btn-sm btn-ghost edit-btn">Edit</button> <button class="btn btn-sm btn-danger del-btn">Delete</button></td>
+    </tr>`;
+  }).join('');
+
+  tbody.querySelectorAll('.edit-btn').forEach(btn=>{
+    btn.addEventListener('click', ()=>{
+      const tr = btn.closest('tr');
+      const editing = tr.classList.toggle('editing');
+      tr.querySelectorAll('.editable').forEach(td=>{
+        const field = td.dataset.field;
+        if(editing){
+          const val = td.textContent.trim();
+          td.dataset.orig = val;
+          td.innerHTML = `<input class="input" style="padding:4px 6px;" value="${val}">`;
+        }else{
+          // save
+        }
+      });
+      btn.textContent = editing ? 'Save' : 'Edit';
+      if(!editing){
+        const pid = tr.dataset.pid;
+        const updates = {};
+        tr.querySelectorAll('.editable').forEach(td=>{
+          const field = td.dataset.field;
+          const input = td.querySelector('input');
+          let v = input ? input.value : td.textContent;
+          if(field==='price' || field==='stockIn' || field==='lowStock') v = Number(v)||0;
+          updates[field] = v;
+          td.innerHTML = v;
+        });
+        db.ref('products/'+pid).update(updates);
+      }
+    });
+  });
+  tbody.querySelectorAll('.del-btn').forEach(btn=>{
+    btn.addEventListener('click', ()=>{
+      const tr = btn.closest('tr');
+      const pid = tr.dataset.pid;
+      if(confirm('Delete '+products[pid].name+'? This keeps past sales records but removes it from new entry forms.')){
+        db.ref('products/'+pid).remove();
+      }
+    });
+  });
+}
+$('btnShowAddProduct').addEventListener('click', ()=> $('addProductForm').classList.remove('hidden'));
+$('btnCancelNewProduct').addEventListener('click', ()=> $('addProductForm').classList.add('hidden'));
+$('btnSaveNewProduct').addEventListener('click', async ()=>{
+  const code = $('npCode').value.trim();
+  const name = $('npName').value.trim();
+  const price = Number($('npPrice').value)||0;
+  const stockIn = Number($('npStockIn').value)||0;
+  const lowStock = Number($('npLowStock').value)||0;
+  if(!code || !name){ alert('Code and name are required.'); return; }
+  const maxNo = Math.max(0, ...Object.values(products).map(p=>p.no||0));
+  const newKey = 'p'+(Date.now());
+  await db.ref('products/'+newKey).set({no:maxNo+1, code, name, price, stockIn, lowStock});
+  $('npCode').value=''; $('npName').value=''; $('npPrice').value=''; $('npStockIn').value=''; $('npLowStock').value=10;
+  $('addProductForm').classList.add('hidden');
+});
+
+/* ====================================================================
+   USERS (admin)
+==================================================================== */
+function renderUsers(){
+  const unames = Object.keys(usersCache);
+  const tbody = document.querySelector('#usersTable tbody');
+  tbody.innerHTML = unames.map(u=>{
+    const rec = usersCache[u];
+    return `<tr data-user="${u}">
+      <td class="mono">${u}</td>
+      <td>${rec.role}</td>
+      <td>
+        <button class="btn btn-sm btn-ghost reset-btn">Reset password</button>
+        ${u===currentUser.username ? '' : '<button class="btn btn-sm btn-danger del-user-btn">Delete</button>'}
+      </td>
+    </tr>`;
+  }).join('');
+  tbody.querySelectorAll('.reset-btn').forEach(btn=>{
+    btn.addEventListener('click', async ()=>{
+      const u = btn.closest('tr').dataset.user;
+      const np = prompt('New password for '+u+':');
+      if(!np) return;
+      const hash = await sha256(np);
+      await db.ref('users/'+u+'/hash').set(hash);
+      showMsg('usersMsg', `Password updated for ${u}.`, 'ok');
+    });
+  });
+  tbody.querySelectorAll('.del-user-btn').forEach(btn=>{
+    btn.addEventListener('click', ()=>{
+      const u = btn.closest('tr').dataset.user;
+      const admins = Object.values(usersCache).filter(r=>r.role==='admin').length;
+      if(usersCache[u].role==='admin' && admins<=1){ alert('At least one admin account must remain.'); return; }
+      if(confirm('Delete user '+u+'?')) db.ref('users/'+u).remove();
+    });
+  });
+}
+$('btnShowAddUser').addEventListener('click', ()=> $('addUserForm').classList.remove('hidden'));
+$('btnCancelNewUser').addEventListener('click', ()=> $('addUserForm').classList.add('hidden'));
+$('btnSaveNewUser').addEventListener('click', async ()=>{
+  const uname = $('nuUser').value.trim().toLowerCase();
+  const pass = $('nuPass').value;
+  const role = $('nuRole').value;
+  if(!/^[a-z0-9_]+$/.test(uname)){ alert('Username can only contain letters, numbers and underscore.'); return; }
+  if(!pass || pass.length<4){ alert('Password should be at least 4 characters.'); return; }
+  const hash = await sha256(pass);
+  await db.ref('users/'+uname).set({role, hash});
+  $('nuUser').value=''; $('nuPass').value='';
+  $('addUserForm').classList.add('hidden');
+});
+
+/* ====================================================================
+   SETTINGS (admin)
+==================================================================== */
+function renderSettings(){
+  try{
+    const cfg = JSON.parse(localStorage.getItem(SAVED_CONFIG_KEY)||'{}');
+    $('settingsProjectId').textContent = cfg.projectId || '—';
+  }catch(e){}
+}
+$('btnBackupExport').addEventListener('click', ()=>{
+  const backup = {products, sales:salesAll, users:usersCache, exportedAt:new Date().toISOString()};
+  downloadFile(`stockos-backup-${todayStr()}.json`, JSON.stringify(backup,null,2), 'application/json');
+});
+$('btnShowRestore').addEventListener('click', ()=> $('restoreForm').classList.remove('hidden'));
+$('btnCancelRestore').addEventListener('click', ()=> $('restoreForm').classList.add('hidden'));
+$('btnRestoreConfirm').addEventListener('click', async ()=>{
+  let data;
+  try{ data = JSON.parse($('restoreInput').value); }
+  catch(e){ showMsg('settingsMsg','That is not valid JSON: '+e.message,'err'); return; }
+  if(!confirm('This replaces ALL current products, sales and users with the backup. Continue?')) return;
+  const updates = {};
+  if(data.products) updates['products'] = data.products;
+  if(data.sales) updates['sales'] = data.sales;
+  if(data.users) updates['users'] = data.users;
+  await db.ref().update(updates);
+  showMsg('settingsMsg','Backup restored.','ok');
+  $('restoreForm').classList.add('hidden');
+});
+
+/* ====================================================================
+   BOOT
+==================================================================== */
+(async function boot(){
+  const connected = await tryStoredConfig();
+  if(connected){
+    await afterConnected();
+    const savedSession = localStorage.getItem(SESSION_KEY);
+    if(savedSession){
+      try{
+        const sess = JSON.parse(savedSession);
+        const snap = await db.ref('users/'+sess.username).once('value');
+        if(snap.exists()){ currentUser = {username:sess.username, role:snap.val().role}; enterApp(); }
+      }catch(e){}
+    }
+  }else{
+    showScreen('setup');
+  }
+})();
+</script>
+</body>
+</html>
