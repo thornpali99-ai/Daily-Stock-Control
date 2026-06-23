@@ -1,1 +1,0 @@
-# Daily-Stock-Control
